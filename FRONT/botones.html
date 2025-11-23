@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOVA | Control</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../CSS/estilos.css">
+</head>
+
+<body>
+    <main class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div>
+                <h1 class="header__title">Panel de Control</h1>
+                <p class="header__subtitle" id="date-display">Cargando fecha...</p>
+            </div>
+            <button class="btn btn--icon" onclick="refreshAll()" aria-label="Actualizar">
+                🔄
+            </button>
+        </header>
+
+        <!-- Status & Temp -->
+        <section class="grid grid--2" style="margin-bottom: 20px;">
+            <div class="glass-panel" style="display: flex; align-items: center; gap: 15px;">
+                <div style="font-size: 32px;">🌡️</div>
+                <div>
+                    <div style="font-size: 24px; font-weight: 700;" id="temp-display">--°C</div>
+                    <div style="font-size: 12px; color: var(--text-muted);">Temperatura</div>
+                </div>
+            </div>
+            <div class="glass-panel" style="display: flex; align-items: center; gap: 15px;">
+                <div style="font-size: 32px;">📷</div>
+                <button class="btn btn--primary" style="flex: 1; padding: 8px;" onclick="capturePhoto()">
+                    Ver Cámara
+                </button>
+            </div>
+        </section>
+
+        <!-- Camera View (Hidden by default) -->
+        <div id="camera-modal" class="glass-panel" style="display: none; margin-bottom: 20px; text-align: center;">
+            <img id="camera-img" src="" alt="Cámara ESP32"
+                style="width: 100%; border-radius: var(--radius-sm); margin-bottom: 10px;">
+            <button class="btn" onclick="document.getElementById('camera-modal').style.display='none'">Cerrar</button>
+        </div>
+
+        <!-- Devices Grid -->
+        <section class="grid grid--2" id="devices-grid">
+            <!-- Cards injected by JS -->
+        </section>
+
+        <!-- Navigation -->
+        <nav class="nav">
+            <a href="../index.php" class="nav__item">🏠</a>
+            <a href="botones.html" class="nav__item active">📱</a>
+            <a href="voz.html" class="nav__item">🎤</a>
+            <a href="chat.html" class="nav__item">💬</a>
+        </nav>
+    </main>
+
+    <script src="../JS/app.js"></script>
+    <script>
+        // Device Configuration
+        const DEVICES = [
+            { id: 'pasadizo', name: 'Pasadizo', icon: '💡' },
+            { id: 'sala', name: 'Sala', icon: '🛋️' },
+            { id: 'cocina', name: 'Cocina', icon: '🍳' },
+            { id: 'cocina inteligente', name: 'Cocina Smart', icon: '🥘' },
+            { id: 'comedor', name: 'Comedor', icon: '🍽️' },
+            { id: 'tv', name: 'TV', icon: '📺' },
+            { id: 'baño', name: 'Baño', icon: '🛁' },
+            { id: 'habitación', name: 'Habitación', icon: '🛏️' },
+            { id: 'cochera puerta', name: 'Cochera (P)', icon: '🚗' },
+            { id: 'cochera luz', name: 'Cochera (L)', icon: '💡' },
+            { id: 'puerta', name: 'Puerta Principal', icon: '🚪' },
+        ];
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            renderDevices();
+            updateDate();
+            refreshAll();
+
+            // Auto refresh temp every 10s
+            setInterval(() => Nova.getTemperature().then(updateTempUI), 10000);
+        });
+
+        function updateDate() {
+            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+            document.getElementById('date-display').textContent = new Date().toLocaleDateString('es-ES', options);
+        }
+
+        function renderDevices() {
+            const grid = document.getElementById('devices-grid');
+            grid.innerHTML = DEVICES.map(dev => `
+                <div class="card" id="card-${dev.id}" onclick="toggleDevice('${dev.id}')">
+                    <div class="toggle"></div>
+                    <span class="card__icon">${dev.icon}</span>
+                    <div class="card__name">${dev.name}</div>
+                    <span class="card__status" id="status-${dev.id}">Off</span>
+                </div>
+            `).join('');
+        }
+
+        async function toggleDevice(deviceId) {
+            const card = document.getElementById(`card-${deviceId}`);
+            const isCurrentlyOn = card.classList.contains('active');
+            const newState = isCurrentlyOn ? 'off' : 'on';
+
+            // Optimistic UI update
+            updateDeviceUI(deviceId, newState);
+
+            const success = await Nova.sendCommand(deviceId, newState);
+            if (!success) {
+                // Revert if failed
+                updateDeviceUI(deviceId, isCurrentlyOn ? 'on' : 'off');
+            }
+        }
+
+        function updateDeviceUI(deviceId, state) {
+            const card = document.getElementById(`card-${deviceId}`);
+            const statusText = document.getElementById(`status-${deviceId}`);
+
+            if (state === 'on') {
+                card.classList.add('active');
+                statusText.textContent = 'Encendido';
+            } else {
+                card.classList.remove('active');
+                statusText.textContent = 'Apagado';
+            }
+        }
+
+        async function refreshAll() {
+            Nova.showToast('Actualizando...', 'info');
+            const temp = await Nova.getTemperature();
+            updateTempUI(temp);
+        }
+
+        function updateTempUI(temp) {
+            if (temp) {
+                document.getElementById('temp-display').textContent = `${temp}°C`;
+            }
+        }
+
+        async function capturePhoto() {
+            Nova.showToast('Capturando foto...', 'info');
+            try {
+                const res = await fetch('../BACK/envio_sp32.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ accion: 'get_foto' })
+                });
+                const data = await res.json();
+
+                if (data.ok && data.imagen_base64) {
+                    const img = document.getElementById('camera-img');
+                    img.src = `data:image/jpeg;base64,${data.imagen_base64}`;
+                    document.getElementById('camera-modal').style.display = 'block';
+                    Nova.showToast('Foto capturada', 'success');
+                } else {
+                    Nova.showToast('Error al capturar foto', 'error');
+                }
+            } catch (e) {
+                Nova.showToast('Error de conexión', 'error');
+            }
+        }
+    </script>
+</body>
+
+</html>
